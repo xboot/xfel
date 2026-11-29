@@ -15,6 +15,7 @@ extern struct chip_t a83t;
 extern struct chip_t a523_a527_t527;
 extern struct chip_t a537_a333;
 extern struct chip_t a733;
+extern struct chip_t a735;
 extern struct chip_t d1_f133;
 extern struct chip_t f1c100s_f1c200s_f1c500s;
 extern struct chip_t f101;
@@ -56,6 +57,7 @@ static struct chip_t * chips[] = {
 	&a523_a527_t527,
 	&a537_a333,
 	&a733,
+	&a735,
 	&d1_f133,
 	&f1c100s_f1c200s_f1c500s,
 	&f101,
