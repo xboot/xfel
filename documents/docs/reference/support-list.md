@@ -19,6 +19,7 @@
 | A83T | Octa-core Cortex-A7 @ 1.6GHz | 0x00167300 | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | A523 | Octa-core Cortex-A55 2.0Ghz + E906 RISC-V + HIFI4 DSP | 0x00189000 | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ |
 | A527 | Octa-core Cortex-A55 2.0Ghz + E906 RISC-V + HIFI4 DSP | 0x00189000 | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ |
+| A735 | Dual-Core Arm Cortex-A76 + Hexa-Core Arm Cortex-A55 | 0x00195200 | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | D1 | XuanTie C906 RISC-V | 0x00185900 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | D1s | XuanTie C906 RISC-V | 0x00185900 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | F1C100S | Single-core ARM9 | 0x00166300 | ✓ | ✓ | - | ✓ | ✓ | ✓ | ✓ |
