@@ -4,10 +4,11 @@
 #include <stdint.h>
 
 #define F101_FACTORY_MAGIC          0x31544346u /* "FCT1" */
-#define F101_FACTORY_VERSION        1u
+#define F101_FACTORY_VERSION        2u
 #define F101_FACTORY_WORKER_LOAD    0x00020000u
 #define F101_FACTORY_WORKER_MAX     0x0000f000u
 #define F101_FACTORY_STAGE_ADDRESS  0x40000000u
+#define F101_FACTORY_PLAIN_ADDRESS  0x40020000u
 #define F101_FACTORY_COMMAND_ADDRESS 0x40010000u
 #define F101_FACTORY_STATUS_ADDRESS 0x40010040u
 #define F101_FACTORY_VERIFY_ADDRESS 0x40010080u
@@ -34,6 +35,7 @@ enum f101_factory_partition {
 enum f101_factory_flag {
     F101_FACTORY_ERASE_FIRST = 1u << 0,
     F101_FACTORY_VALIDATE_IMAGE = 1u << 1,
+    F101_FACTORY_COMPRESSED = 1u << 2,
 };
 
 enum f101_factory_state {
@@ -59,6 +61,7 @@ enum f101_factory_error {
     F101_FACTORY_ERROR_PROGRAM = 3,
     F101_FACTORY_ERROR_READBACK = 4,
     F101_FACTORY_ERROR_COMMIT = 5,
+    F101_FACTORY_ERROR_DECOMPRESS = 6,
 };
 
 struct f101_factory_command {

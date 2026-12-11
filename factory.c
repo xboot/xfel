@@ -18,11 +18,16 @@
 #define FACTORY_TIMEOUT_BASE_MS		30000u
 #define FACTORY_TIMEOUT_STEP_BYTES	4096u
 #define FACTORY_TIMEOUT_STEP_MS		500u
+#define FACTORY_CONTAINER_MAGIC		0x5a544346u
+#define FACTORY_CONTAINER_VERSION	1u
+#define FACTORY_CONTAINER_HEADER	32u
+#define FACTORY_CONTAINER_RECORD	16u
 
 struct factory_options {
 	const char * worker;
 	const char * bootloader;
 	const char * app;
+	const char * app_compressed;
 	const char * script;
 	const char * erase;
 	const char * write_upgrade;
@@ -47,12 +52,14 @@ void factory_usage(void)
 {
 	printf("usage:\r\n");
 	printf("    xfel factory --worker <factory-worker.bin> [--bootloader <bootloader.bin>]\r\n");
-	printf("                 [--app <app.img>] [--script <script.bin>]\r\n");
+	printf("                 [--app <app.img> | --app-compressed <app.fctz>]\r\n");
+	printf("                 [--script <script.bin>]\r\n");
 	printf("                 [--erase kv,littlefs,upgrade] [--probe-only]\r\n");
 	printf("                 [--write-upgrade <64KiB-test-file>]\r\n");
 	printf("options:\r\n");
 	printf("    --probe-only     Load the worker, check the PSRAM canary and PING\r\n");
 	printf("    --write-upgrade  Write exactly 64 KiB to the upgrade partition at offset 0\r\n");
+	printf("    --app-compressed Use an app.fctz per-chunk zlib container\r\n");
 	printf("notes:\r\n");
 	printf("    F101 only; --bootloader images must be <= 64 KiB\r\n");
 }
@@ -192,7 +199,11 @@ static struct f101_factory_command factory_make_command(uint8_t op, uint8_t part
 
 static uint32_t factory_worker_timeout_ms(const struct f101_factory_command * command)
 {
-	uint64_t work = command->length > command->offset ? command->length : command->offset;
+	uint64_t work = command->length;
+	if(command->reserved > work)
+		work = command->reserved;
+	if(command->offset > work)
+		work = command->offset;
 	uint64_t budget = FACTORY_TIMEOUT_BASE_MS +
 		((work + FACTORY_TIMEOUT_STEP_BYTES - 1) / FACTORY_TIMEOUT_STEP_BYTES) * FACTORY_TIMEOUT_STEP_MS;
 
@@ -370,6 +381,15 @@ static int factory_parse_options(int argc, char * argv[], struct factory_options
 			}
 			options->app = argv[++i];
 		}
+		else if(!strcmp(arg, "--app-compressed"))
+		{
+			if(options->app_compressed || (i + 1 >= argc))
+			{
+				printf("ERROR: --app-compressed requires one file and may only be given once\r\n");
+				return 0;
+			}
+			options->app_compressed = argv[++i];
+		}
 		else if(!strcmp(arg, "--script"))
 		{
 			if(options->script || (i + 1 >= argc))
@@ -412,14 +432,19 @@ static int factory_parse_options(int argc, char * argv[], struct factory_options
 		printf("ERROR: --worker is required\r\n");
 		return 0;
 	}
-	if(options->probe_only && (options->bootloader || options->app || options->script ||
-		options->erase || options->write_upgrade))
+	if(options->app && options->app_compressed)
+	{
+		printf("ERROR: --app and --app-compressed are mutually exclusive\r\n");
+		return 0;
+	}
+	if(options->probe_only && (options->bootloader || options->app || options->app_compressed ||
+		options->script || options->erase || options->write_upgrade))
 	{
 		printf("ERROR: --probe-only cannot be combined with image or erase options\r\n");
 		return 0;
 	}
-	if(options->write_upgrade && (options->bootloader || options->app || options->script ||
-		options->erase))
+	if(options->write_upgrade && (options->bootloader || options->app || options->app_compressed ||
+		options->script || options->erase))
 	{
 		printf("ERROR: --write-upgrade cannot be combined with other image or erase options\r\n");
 		return 0;
@@ -538,6 +563,127 @@ static int factory_send_image(struct xfel_ctx_t * ctx, uint32_t * sequence, uint
 	return 0;
 }
 
+struct factory_container_header {
+	uint32_t plain_size;
+	uint32_t plain_crc32;
+	uint32_t chunk_count;
+	uint32_t app_commit;
+};
+
+static int factory_container_header(const uint8_t * data, uint64_t length,
+	struct factory_container_header * header)
+{
+	const uint8_t * p;
+	const uint8_t * end;
+	uint64_t offset = 0;
+
+	if(length < FACTORY_CONTAINER_HEADER)
+		return 0;
+	if((get_unaligned_le32(data) != FACTORY_CONTAINER_MAGIC) ||
+		(get_unaligned_le16(data + 4) != FACTORY_CONTAINER_VERSION) ||
+		(get_unaligned_le16(data + 6) != FACTORY_CONTAINER_HEADER) ||
+		(get_unaligned_le32(data + 8) != F101_FACTORY_CHUNK))
+		return 0;
+	header->plain_size = get_unaligned_le32(data + 12);
+	header->plain_crc32 = get_unaligned_le32(data + 16);
+	header->chunk_count = get_unaligned_le32(data + 20);
+	header->app_commit = get_unaligned_le32(data + 24);
+	if(header->plain_size <= FACTORY_APP_HEADER_BYTES ||
+		header->plain_size > FACTORY_APP_MAX_BYTES)
+		return 0;
+	if(header->app_commit != FACTORY_APP_COMMIT_MAGIC)
+		return 0;
+	if(header->chunk_count !=
+		(header->plain_size + F101_FACTORY_CHUNK - 1u) / F101_FACTORY_CHUNK)
+		return 0;
+
+	p = data + FACTORY_CONTAINER_HEADER;
+	end = data + length;
+	for(uint32_t i = 0; i < header->chunk_count; i++)
+	{
+		uint32_t plain, wire;
+		uint8_t codec;
+
+		if((size_t)(end - p) < FACTORY_CONTAINER_RECORD)
+			return 0;
+		plain = get_unaligned_le32(p);
+		wire = get_unaligned_le32(p + 4);
+		codec = p[12];
+		if(!plain || (plain > F101_FACTORY_CHUNK) ||
+			!wire || (wire > F101_FACTORY_CHUNK) || (codec > 1))
+			return 0;
+		if(!codec && (wire != plain))
+			return 0;
+		if(offset + plain > header->plain_size)
+			return 0;
+		if((size_t)(end - (p + FACTORY_CONTAINER_RECORD)) < wire)
+			return 0;
+		p += FACTORY_CONTAINER_RECORD + wire;
+		offset += plain;
+	}
+	return (offset == header->plain_size) && (p == end);
+}
+
+static int factory_send_compressed(struct xfel_ctx_t * ctx, uint32_t * sequence,
+	const char * label, const uint8_t * container, uint64_t length,
+	const struct factory_container_header * header, struct factory_region_stats * stats)
+{
+	const uint8_t * p = container + FACTORY_CONTAINER_HEADER;
+	struct f101_factory_status status;
+	uint64_t start = factory_now_ms();
+	uint32_t offset = 0;
+
+	stats->image_bytes = header->plain_size;
+	stats->wire_bytes = 0;
+	stats->chunks = 0;
+	for(uint32_t i = 0; i < header->chunk_count; i++)
+	{
+		uint32_t plain = get_unaligned_le32(p);
+		uint32_t wire = get_unaligned_le32(p + 4);
+		uint32_t crc = get_unaligned_le32(p + 8);
+		uint8_t codec = p[12];
+		uint8_t flags = offset ? F101_FACTORY_ERASE_FIRST
+			: (F101_FACTORY_ERASE_FIRST | F101_FACTORY_VALIDATE_IMAGE);
+		struct f101_factory_command command;
+
+		if(codec)
+			flags |= F101_FACTORY_COMPRESSED;
+		command = factory_make_command(F101_FACTORY_WRITE, F101_FACTORY_APP, flags,
+			*sequence, offset, wire, crc, offset ? 0 : header->app_commit);
+		command.reserved = codec ? plain : 0;
+		if(factory_call(ctx, &command, p + FACTORY_CONTAINER_RECORD, &status))
+		{
+			printf("ERROR: %s write failed at offset=0x%08x\r\n", label, offset);
+			return -1;
+		}
+		(*sequence)++;
+		stats->wire_bytes += wire;
+		stats->chunks++;
+		offset += plain;
+		p += FACTORY_CONTAINER_RECORD + wire;
+	}
+	(void)length;
+	if(offset != header->plain_size)
+	{
+		printf("ERROR: %s container length mismatch\r\n", label);
+		return -1;
+	}
+	{
+		struct f101_factory_command command;
+
+		command = factory_make_command(F101_FACTORY_FINALIZE, F101_FACTORY_APP, 0, *sequence,
+			offset, 0, header->plain_crc32, header->app_commit);
+		if(factory_call(ctx, &command, NULL, &status))
+		{
+			printf("ERROR: %s finalize failed\r\n", label);
+			return -1;
+		}
+		(*sequence)++;
+	}
+	stats->elapsed_ms = factory_now_ms() - start;
+	return 0;
+}
+
 static int factory_erase_region(struct xfel_ctx_t * ctx, uint32_t * sequence,
 	const struct factory_erase_region * region, struct factory_region_stats * stats)
 {
@@ -579,10 +725,13 @@ int factory_run(struct xfel_ctx_t * ctx, int argc, char * argv[])
 	struct factory_region_stats stats;
 	uint8_t * bootloader = NULL;
 	uint8_t * app = NULL;
+	uint8_t * app_compressed = NULL;
 	uint8_t * script = NULL;
 	uint8_t * upgrade = NULL;
 	uint64_t bootloader_length = 0;
 	uint64_t app_length = 0;
+	uint64_t app_compressed_length = 0;
+	struct factory_container_header app_container;
 	uint64_t script_length = 0;
 	uint64_t upgrade_length = 0;
 	uint32_t app_commit = 0;
@@ -664,6 +813,25 @@ int factory_run(struct xfel_ctx_t * ctx, int argc, char * argv[])
 			memset(app + F101_FACTORY_APP_COMMIT, 0xff, 4);
 			app_crc = factory_crc32_update(0, app, (size_t)app_length);
 		}
+		if(options.app_compressed)
+		{
+			app_compressed = file_load(options.app_compressed, &app_compressed_length);
+			if(!app_compressed)
+			{
+				printf("ERROR: cannot read compressed app '%s'\r\n", options.app_compressed);
+				goto done;
+			}
+			if(!factory_container_header(app_compressed, app_compressed_length,
+				&app_container))
+			{
+				printf("ERROR: compressed app '%s' has an invalid container\r\n",
+					options.app_compressed);
+				goto done;
+			}
+			app_length = app_container.plain_size;
+			app_commit = app_container.app_commit;
+			app_crc = app_container.plain_crc32;
+		}
 		if(options.script)
 		{
 			script = file_load(options.script, &script_length);
@@ -715,6 +883,13 @@ int factory_run(struct xfel_ctx_t * ctx, int argc, char * argv[])
 			goto done;
 		factory_print_region("app", &stats);
 	}
+	if(app_compressed)
+	{
+		if(factory_send_compressed(ctx, &sequence, "app", app_compressed,
+			app_compressed_length, &app_container, &stats))
+			goto done;
+		factory_print_region("app", &stats);
+	}
 	if(script)
 	{
 		if(factory_send_image(ctx, &sequence, F101_FACTORY_SCRIPT, "script",
@@ -749,6 +924,7 @@ int factory_run(struct xfel_ctx_t * ctx, int argc, char * argv[])
 done:
 	free(bootloader);
 	free(app);
+	free(app_compressed);
 	free(script);
 	free(upgrade);
 	return rc;
