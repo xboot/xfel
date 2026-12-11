@@ -3,6 +3,7 @@
 #include <ecdsa256.h>
 #include <spinor.h>
 #include <spinand.h>
+#include <factory.h>
 #include <libusb.h>
 
 static void usage(void)
@@ -25,6 +26,7 @@ static void usage(void)
 	printf("    xfel sid                                            - Show sid information\r\n");
 	printf("    xfel jtag                                           - Enable jtag debug\r\n");
 	printf("    xfel ddr [type]                                     - Initial ddr controller with optional type\r\n");
+	printf("    xfel factory --worker <file> [...]                  - Flash images through FEL factory worker\r\n");
 	printf("    xfel sign <public-key> <private-key> <file>         - Generate ecdsa256 signature file for sha256 of sid\r\n");
 	printf("    xfel spinor                                         - Detect spi nor flash\r\n");
 	printf("    xfel spinor erase <address> <length>                - Erase spi nor flash\r\n");
@@ -57,19 +59,29 @@ static void fel_chip_read_buf(struct xfel_ctx_t * ctx, uint32_t addr, char * buf
 int main(int argc, char * argv[])
 {
 	struct xfel_ctx_t ctx = { 0 };
+	int factory;
 
 	if(argc < 2)
 	{
 		usage();
 		return 0;
 	}
+	factory = !strcmp(argv[1], "factory");
 	for(int i = 1; i < argc; i++)
 	{
 		if(!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help"))
 		{
-			usage();
+			if(factory)
+				factory_usage();
+			else
+				usage();
 			return 0;
 		}
+	}
+	if(factory && (argc == 2))
+	{
+		factory_usage();
+		return 0;
 	}
 
 	libusb_device ** list = NULL;
@@ -445,6 +457,17 @@ int main(int argc, char * argv[])
 			else
 				usage();
 		}
+	}
+	else if(!strcmp(argv[1], "factory"))
+	{
+		int rc;
+		argc -= 2;
+		argv += 2;
+		rc = factory_run(&ctx, argc, argv);
+		if(ctx.hdl)
+			libusb_close(ctx.hdl);
+		libusb_exit(NULL);
+		return rc ? 1 : 0;
 	}
 	else if(!strcmp(argv[1], "extra"))
 	{
