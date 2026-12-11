@@ -1,12 +1,23 @@
 #include <factory.h>
 #include <factory_protocol.h>
 
-#define FACTORY_APP_MIN_BYTES		0x00001000u
+#if defined(BYTE_ORDER) && defined(BIG_ENDIAN)
+#if BYTE_ORDER == BIG_ENDIAN
+#error "factory transport requires a little-endian host"
+#endif
+#endif
+
+#define FACTORY_F101_CHIP_ID		0x00193700u
+#define FACTORY_APP_HEADER_BYTES	0x00001000u
+#define FACTORY_APP_MAX_BYTES		0x00380000u
+#define FACTORY_APP_PAYLOAD_MAX		0x0037f000u
+#define FACTORY_APP_MAGIC			0x44524146u
+#define FACTORY_APP_VERSION			2u
 #define FACTORY_APP_COMMIT_MAGIC	0x314b4f55u
 #define FACTORY_POLL_MS				50u
 #define FACTORY_TIMEOUT_BASE_MS		30000u
 #define FACTORY_TIMEOUT_STEP_BYTES	4096u
-#define FACTORY_TIMEOUT_STEP_MS		100u
+#define FACTORY_TIMEOUT_STEP_MS		500u
 
 struct factory_options {
 	const char * worker;
@@ -42,6 +53,8 @@ void factory_usage(void)
 	printf("options:\r\n");
 	printf("    --probe-only     Load the worker, check the PSRAM canary and PING\r\n");
 	printf("    --write-upgrade  Write exactly 64 KiB to the upgrade partition at offset 0\r\n");
+	printf("notes:\r\n");
+	printf("    F101 only; --bootloader images must be <= 64 KiB\r\n");
 }
 
 static uint64_t factory_now_ms(void)
@@ -177,11 +190,30 @@ static struct f101_factory_command factory_make_command(uint8_t op, uint8_t part
 	return command;
 }
 
+static uint32_t factory_worker_timeout_ms(const struct f101_factory_command * command)
+{
+	uint64_t work = command->length > command->offset ? command->length : command->offset;
+	uint64_t budget = FACTORY_TIMEOUT_BASE_MS +
+		((work + FACTORY_TIMEOUT_STEP_BYTES - 1) / FACTORY_TIMEOUT_STEP_BYTES) * FACTORY_TIMEOUT_STEP_MS;
+
+	if(budget > 0xffffffffu)
+		budget = 0xffffffffu;
+	return (uint32_t)budget;
+}
+
 static int factory_call(struct xfel_ctx_t * ctx, const struct f101_factory_command * command,
 	const void * data, struct f101_factory_status * status)
 {
 	struct f101_factory_status running;
-	uint64_t deadline, work;
+	uint32_t saved_timeout, worker_timeout;
+	uint64_t deadline;
+	int rc = -1;
+
+	if(!ctx)
+		return -1;
+	saved_timeout = ctx->timeout_ms;
+	worker_timeout = factory_worker_timeout_ms(command);
+	ctx->timeout_ms = worker_timeout;
 
 	memset(&running, 0, sizeof(running));
 	running.magic = F101_FACTORY_MAGIC;
@@ -196,9 +228,7 @@ static int factory_call(struct xfel_ctx_t * ctx, const struct f101_factory_comma
 	fel_write(ctx, F101_FACTORY_STATUS_ADDRESS, &running, sizeof(running));
 	fel_exec(ctx, F101_FACTORY_WORKER_LOAD);
 
-	work = command->length > command->offset ? command->length : command->offset;
-	deadline = factory_now_ms() + FACTORY_TIMEOUT_BASE_MS +
-		(work / FACTORY_TIMEOUT_STEP_BYTES) * FACTORY_TIMEOUT_STEP_MS;
+	deadline = factory_now_ms() + worker_timeout;
 	for(;;)
 	{
 		fel_read(ctx, F101_FACTORY_STATUS_ADDRESS, status, sizeof(*status));
@@ -207,6 +237,14 @@ static int factory_call(struct xfel_ctx_t * ctx, const struct f101_factory_comma
 			(status->sequence == command->sequence) &&
 			(status->state == F101_FACTORY_DONE))
 		{
+			if(status->result != F101_FACTORY_OK)
+			{
+				printf("ERROR: factory %s %s seq=%u failed: result=%u(%s) error=%u(%s)\r\n",
+					factory_op_name(command->op), factory_partition_name(command->partition),
+					command->sequence, status->result, factory_result_name(status->result),
+					status->error, factory_error_name(status->error));
+				goto done;
+			}
 			if((status->offset != command->offset) || (status->length != command->length))
 			{
 				printf("ERROR: factory %s %s seq=%u status offset/length mismatch: "
@@ -214,15 +252,7 @@ static int factory_call(struct xfel_ctx_t * ctx, const struct f101_factory_comma
 					factory_op_name(command->op), factory_partition_name(command->partition),
 					command->sequence, status->offset, status->length,
 					command->offset, command->length);
-				return -1;
-			}
-			if(status->result != F101_FACTORY_OK)
-			{
-				printf("ERROR: factory %s %s seq=%u failed: result=%u(%s) error=%u(%s)\r\n",
-					factory_op_name(command->op), factory_partition_name(command->partition),
-					command->sequence, status->result, factory_result_name(status->result),
-					status->error, factory_error_name(status->error));
-				return -1;
+				goto done;
 			}
 			if(((command->op == F101_FACTORY_WRITE) || (command->op == F101_FACTORY_FINALIZE)) &&
 				(status->crc32 != command->crc32))
@@ -230,9 +260,10 @@ static int factory_call(struct xfel_ctx_t * ctx, const struct f101_factory_comma
 				printf("ERROR: factory %s %s seq=%u crc32 mismatch: status=0x%08x command=0x%08x\r\n",
 					factory_op_name(command->op), factory_partition_name(command->partition),
 					command->sequence, status->crc32, command->crc32);
-				return -1;
+				goto done;
 			}
-			return 0;
+			rc = 0;
+			goto done;
 		}
 		if(factory_now_ms() >= deadline)
 		{
@@ -241,10 +272,13 @@ static int factory_call(struct xfel_ctx_t * ctx, const struct f101_factory_comma
 				factory_op_name(command->op), factory_partition_name(command->partition),
 				command->sequence, status->magic, status->version, status->state,
 				status->result, status->sequence);
-			return -1;
+			goto done;
 		}
 		usleep(FACTORY_POLL_MS * 1000u);
 	}
+done:
+	ctx->timeout_ms = saved_timeout;
+	return rc;
 }
 
 static int factory_parse_erase(const char * list, struct factory_erase_region * regions, size_t count)
@@ -417,6 +451,8 @@ static int factory_boot(struct xfel_ctx_t * ctx, const char * filename)
 	{
 		printf("ERROR: PSRAM canary mismatch: wrote 0x%08x/0x%08x read 0x%08x/0x%08x\r\n",
 			canary[0], canary[1], check[0], check[1]);
+		printf("ERROR: initialize PSRAM first: S3 use 'xfel ddr f101-s3', "
+			"S4 use the eFEX PSRAM initializer\r\n");
 		free(image);
 		return -1;
 	}
@@ -550,10 +586,17 @@ int factory_run(struct xfel_ctx_t * ctx, int argc, char * argv[])
 	uint64_t script_length = 0;
 	uint64_t upgrade_length = 0;
 	uint32_t app_commit = 0;
+	uint32_t app_payload = 0;
 	uint32_t app_crc = 0;
 	uint32_t sequence = 1;
 	int rc = -1;
 
+	if(!ctx || (ctx->version.id != FACTORY_F101_CHIP_ID))
+	{
+		printf("ERROR: factory transport is F101 only (chip ID 0x%08x)\r\n",
+			ctx ? ctx->version.id : 0);
+		return -1;
+	}
 	if(!factory_crc32_selftest())
 	{
 		printf("ERROR: crc32 self-test failed\r\n");
@@ -584,10 +627,31 @@ int factory_run(struct xfel_ctx_t * ctx, int argc, char * argv[])
 		if(options.app)
 		{
 			app = file_load(options.app, &app_length);
-			if(!app || (app_length < FACTORY_APP_MIN_BYTES) || (app_length > 0xffffffffu))
+			if(!app || (app_length <= FACTORY_APP_HEADER_BYTES) ||
+				(app_length > FACTORY_APP_MAX_BYTES))
 			{
-				printf("ERROR: app '%s' size %llu must be at least %u bytes\r\n",
-					options.app, (unsigned long long)app_length, FACTORY_APP_MIN_BYTES);
+				printf("ERROR: app '%s' size %llu must be > %u and <= 0x%x bytes\r\n",
+					options.app, (unsigned long long)app_length,
+					FACTORY_APP_HEADER_BYTES, FACTORY_APP_MAX_BYTES);
+				goto done;
+			}
+			if((get_unaligned_le32(app) != FACTORY_APP_MAGIC) ||
+				(get_unaligned_le32(app + 4) != FACTORY_APP_VERSION))
+			{
+				printf("ERROR: app FARD magic/version mismatch: magic=0x%08x version=%u\r\n",
+					get_unaligned_le32(app), get_unaligned_le32(app + 4));
+				goto done;
+			}
+			app_payload = get_unaligned_le32(app + 12);
+			if(!app_payload ||
+				(app_payload != (uint32_t)(app_length - FACTORY_APP_HEADER_BYTES)) ||
+				(app_payload > FACTORY_APP_PAYLOAD_MAX))
+			{
+				printf("ERROR: app payload %u must be nonzero, equal image length - %u (%llu), "
+					"and <= 0x%x\r\n",
+					app_payload, FACTORY_APP_HEADER_BYTES,
+					(unsigned long long)(app_length - FACTORY_APP_HEADER_BYTES),
+					FACTORY_APP_PAYLOAD_MAX);
 				goto done;
 			}
 			app_commit = get_unaligned_le32(app + F101_FACTORY_APP_COMMIT);

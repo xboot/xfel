@@ -16,6 +16,7 @@ struct xfel_ctx_t {
 	libusb_device_handle * hdl;
 	int epout;
 	int epin;
+	uint32_t timeout_ms; /* 0: default 10000 ms */
 	struct {
 		char magic[8];
 		uint32_t id;

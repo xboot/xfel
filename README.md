@@ -21,6 +21,10 @@ usage:
     xfel sid                                            - Show sid information
     xfel jtag                                           - Enable jtag debug
     xfel ddr [type]                                     - Initial ddr controller with optional type
+    xfel factory --worker <factory-worker.bin> [--bootloader <bootloader.bin>]
+                 [--app <app.img>] [--script <script.bin>]
+                 [--erase kv,littlefs,upgrade] [--probe-only]
+                 [--write-upgrade <64KiB-test-file>]
     xfel sign <public-key> <private-key> <file>         - Generate ecdsa256 signature file for sha256 of sid
     xfel spinor                                         - Detect spi nor flash
     xfel spinor erase <address> <length>                - Erase spi nor flash
@@ -33,6 +37,8 @@ usage:
     xfel spinand splwrite <split-size> <address> <file> - Write file to spi nand flash with split support
     xfel extra [...]                                    - The extra commands
 ```
+
+`xfel factory` is F101-only. A `--bootloader` image must fit in a single 64 KiB chunk.
 
 ## Links
 
