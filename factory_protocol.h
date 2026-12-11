@@ -52,6 +52,15 @@ enum f101_factory_result {
     F101_FACTORY_UNSUPPORTED = 7,
 };
 
+enum f101_factory_error {
+    F101_FACTORY_ERROR_NONE = 0,
+    F101_FACTORY_ERROR_INIT = 1,
+    F101_FACTORY_ERROR_ERASE = 2,
+    F101_FACTORY_ERROR_PROGRAM = 3,
+    F101_FACTORY_ERROR_READBACK = 4,
+    F101_FACTORY_ERROR_COMMIT = 5,
+};
+
 struct f101_factory_command {
     uint32_t magic;
     uint8_t version;
