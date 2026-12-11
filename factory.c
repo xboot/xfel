@@ -467,13 +467,14 @@ static int factory_send_image(struct xfel_ctx_t * ctx, uint32_t * sequence, uint
 	for(uint32_t offset = 0; offset < length; )
 	{
 		uint32_t chunk = length - offset;
+		uint32_t chunk_aux = ((partition == F101_FACTORY_APP) && !offset) ? aux : 0;
 		struct f101_factory_command command;
 
 		if(chunk > F101_FACTORY_CHUNK)
 			chunk = F101_FACTORY_CHUNK;
 		command = factory_make_command(F101_FACTORY_WRITE, partition,
 			offset ? rest_flags : first_flags, *sequence, offset, chunk,
-			factory_crc32_update(0, data + offset, chunk), 0);
+			factory_crc32_update(0, data + offset, chunk), chunk_aux);
 		if(factory_call(ctx, &command, data + offset, &status))
 		{
 			printf("ERROR: %s write failed at offset=0x%08x\r\n", label, offset);

@@ -126,7 +126,7 @@ static inline void usb_bulk_recv(libusb_device_handle * hdl, int ep, char * buf,
 
 	while(len > 0)
 	{
-		r = libusb_bulk_transfer(hdl, ep, (void *)buf, len, &bytes, 10000);
+		r = libusb_bulk_transfer(hdl, ep, (void *)buf, len, &bytes, 60000);
 		if(r != 0)
 		{
 			printf("usb bulk recv error\r\n");
@@ -183,13 +183,13 @@ static inline void send_fel_request(struct xfel_ctx_t * ctx, int type, uint32_t 
 
 static inline void read_fel_status(struct xfel_ctx_t * ctx)
 {
-	char buf[8];
+	char buf[8] = { 0 };
 	usb_read(ctx, buf, sizeof(buf));
 }
 
 static inline int fel_version(struct xfel_ctx_t * ctx)
 {
-	int i;
+	size_t i;
 
 	send_fel_request(ctx, 0x001, 0, 0);
 	usb_read(ctx, &ctx->version, sizeof(ctx->version));
