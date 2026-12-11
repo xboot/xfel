@@ -4286,9 +4286,51 @@ static int chip_ddr(struct xfel_ctx_t * ctx, const char * type)
 			fel_exec(ctx, 0x00048000);
 			return 1;
 		}
+		else if(strcmp(type, "atk-dlt153s") == 0)
+		{
+			static const struct ddr3_param_t ddr4 = {
+				.dram_clk = 1066,
+				.dram_type = 4,
+				.dram_dx_odt = 0x00000808,
+				.dram_dx_dri = 0x00000c0c,
+				.dram_ca_dri = 0x0c0c0c,
+				.dram_para0 = 0x00006060,
+				.dram_para1 = 0x60fa,
+				.dram_para2 = 0x0001,
+				.dram_mr0 = 0x520,
+				.dram_mr1 = 0x101,
+				.dram_mr2 = 0x8,
+				.dram_mr3 = 0x0,
+				.dram_mr4 = 0x0,
+				.dram_mr5 = 0x400,
+				.dram_mr6 = 0x81a,
+				.dram_mr11 = 0x0,
+				.dram_mr12 = 0x0,
+				.dram_mr13 = 0x0,
+				.dram_mr14 = 0x0,
+				.dram_mr16 = 0x0,
+				.dram_mr17 = 0x0,
+				.dram_mr22 = 0x0,
+				.dram_tpr0 = 0x0,
+				.dram_tpr1 = 0x0,
+				.dram_tpr2 = 0x0,
+				.dram_tpr3 = 0x0,
+				.dram_tpr6 = 0x4000,
+				.dram_tpr10 = 0x00002500,
+				.dram_tpr11 = 0x00005050,
+				.dram_tpr12 = 0x00002020,
+				.dram_tpr13 = 0x00001070,
+				.dram_tpr14 = 0x810700f5,
+			};
+			fel_write(ctx, 0x00048000, (void *)&t153_ddr_payload[0], sizeof(t153_ddr_payload));
+			fel_write(ctx, 0x00048038, (void *)&ddr4, sizeof(ddr4));
+			fel_exec(ctx, 0x00048000);
+			return 1;
+		}
 	}
 	printf("usage:\r\n");
-	printf("    xfel ddr t153-m3 - Initial ddr controller for T153-M3\r\n");
+	printf("    xfel ddr t153-m3     - Initial ddr controller for T153-M3\r\n");
+	printf("    xfel ddr atk-dlt153s - Initial ddr controller for ATK-DLT153S\r\n");
 	return 0;
 }
 
