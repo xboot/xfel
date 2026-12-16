@@ -57,6 +57,7 @@ static void fel_chip_read_buf(struct xfel_ctx_t * ctx, uint32_t addr, char * buf
 int main(int argc, char * argv[])
 {
 	struct xfel_ctx_t ctx = { 0 };
+	int ok = 1;
 
 	if(argc < 2)
 	{
@@ -150,8 +151,9 @@ int main(int argc, char * argv[])
 		{
 			uint32_t addr = strtoul(argv[0], NULL, 0);
 			uint32_t val = 0;
-			fel_chip_read32(&ctx, addr, &val);
-			printf("0x%08x\r\n", val);
+			ok = fel_chip_read32(&ctx, addr, &val);
+			if(ok)
+				printf("0x%08x\r\n", val);
 		}
 		else
 			usage();
@@ -164,7 +166,7 @@ int main(int argc, char * argv[])
 		{
 			uint32_t addr = strtoul(argv[0], NULL, 0);
 			uint32_t val = strtoul(argv[1], NULL, 0);
-			fel_chip_write32(&ctx, addr, val);
+			ok = fel_chip_write32(&ctx, addr, val);
 		}
 		else
 			usage();
@@ -220,28 +222,32 @@ int main(int argc, char * argv[])
 	}
 	else if(!strcmp(argv[1], "reset"))
 	{
-		if(!fel_chip_reset(&ctx))
+		ok = fel_chip_reset(&ctx);
+		if(!ok)
 			printf("The '%s' chip don't support reset command\r\n", ctx.chip->name);
 	}
 	else if(!strcmp(argv[1], "sid"))
 	{
 		char sid[256];
-		if(fel_chip_sid(&ctx, sid))
+		ok = fel_chip_sid(&ctx, sid);
+		if(ok)
 			printf("%s\r\n", sid);
 		else
 			printf("The '%s' chip don't support sid command\r\n", ctx.chip->name);
 	}
 	else if(!strcmp(argv[1], "jtag"))
 	{
-		if(!fel_chip_jtag(&ctx))
+		ok = fel_chip_jtag(&ctx);
+		if(!ok)
 			printf("The '%s' chip don't support jtag command\r\n", ctx.chip->name);
 	}
 	else if(!strcmp(argv[1], "ddr"))
 	{
 		argc -= 2;
 		argv += 2;
-		if(!fel_chip_ddr(&ctx, (argc == 1) ? argv[0] : ""))
-			printf("Failed to initial ddr controller\r\n");
+		ok = argc <= 1 && fel_chip_ddr(&ctx, (argc == 1) ? argv[0] : "");
+		if(!ok)
+			printf("Failed to initialize DDR controller\r\n");
 	}
 	else if(!strcmp(argv[1], "sign"))
 	{
@@ -322,7 +328,8 @@ int main(int argc, char * argv[])
 			char name[128];
 			uint64_t capacity;
 
-			if(spinor_detect(&ctx, name, &capacity))
+			ok = spinor_detect(&ctx, name, &capacity);
+			if(ok)
 				printf("Found spi nor flash '%s' with %lld bytes\r\n", name, (long long)capacity);
 			else
 				printf("Can't detect any spi nor flash\r\n");
@@ -335,7 +342,8 @@ int main(int argc, char * argv[])
 				argv += 1;
 				uint64_t addr = strtoull(argv[0], NULL, 0);
 				uint64_t len = strtoull(argv[1], NULL, 0);
-				if(!spinor_erase(&ctx, addr, len))
+				ok = spinor_erase(&ctx, addr, len);
+				if(!ok)
 					printf("Can't erase spi nor flash\r\n");
 			}
 			else if(!strcmp(argv[0], "read") && (argc == 4))
@@ -347,7 +355,8 @@ int main(int argc, char * argv[])
 				char * buf = malloc(len);
 				if(buf)
 				{
-					if(spinor_read(&ctx, addr, buf, len))
+					ok = spinor_read(&ctx, addr, buf, len);
+					if(ok)
 						file_save(argv[2], buf, len);
 					else
 						printf("Can't read spi nor flash\r\n");
@@ -363,7 +372,8 @@ int main(int argc, char * argv[])
 				void * buf = file_load(argv[1], &len);
 				if(buf)
 				{
-					if(!spinor_write(&ctx, addr, buf, len))
+					ok = spinor_write(&ctx, addr, buf, len);
+					if(!ok)
 						printf("Can't write spi nor flash\r\n");
 					free(buf);
 				}
@@ -381,7 +391,8 @@ int main(int argc, char * argv[])
 			char name[128];
 			uint64_t capacity;
 
-			if(spinand_detect(&ctx, name, &capacity))
+			ok = spinand_detect(&ctx, name, &capacity);
+			if(ok)
 				printf("Found spi nand flash '%s' with %lld bytes\r\n", name, (long long)capacity);
 			else
 				printf("Can't detect any spi nand flash\r\n");
@@ -394,7 +405,8 @@ int main(int argc, char * argv[])
 				argv += 1;
 				uint64_t addr = strtoull(argv[0], NULL, 0);
 				uint64_t len = strtoull(argv[1], NULL, 0);
-				if(!spinand_erase(&ctx, addr, len))
+				ok = spinand_erase(&ctx, addr, len);
+				if(!ok)
 					printf("Can't erase spi nand flash\r\n");
 			}
 			else if(!strcmp(argv[0], "read") && (argc == 4))
@@ -406,7 +418,8 @@ int main(int argc, char * argv[])
 				char * buf = malloc(len);
 				if(buf)
 				{
-					if(spinand_read(&ctx, addr, buf, len))
+					ok = spinand_read(&ctx, addr, buf, len);
+					if(ok)
 						file_save(argv[2], buf, len);
 					else
 						printf("Can't read spi nand flash\r\n");
@@ -422,7 +435,8 @@ int main(int argc, char * argv[])
 				void * buf = file_load(argv[1], &len);
 				if(buf)
 				{
-					if(!spinand_write(&ctx, addr, buf, len))
+					ok = spinand_write(&ctx, addr, buf, len);
+					if(!ok)
 						printf("Can't write spi nand flash\r\n");
 					free(buf);
 				}
@@ -437,7 +451,8 @@ int main(int argc, char * argv[])
 				void * buf = file_load(argv[2], &len);
 				if(buf)
 				{
-					if(!spinand_splwrite(&ctx, splitsz, addr, buf, len))
+					ok = spinand_splwrite(&ctx, splitsz, addr, buf, len);
+					if(!ok)
 						printf("Can't write spi nand flash with split support\r\n");
 					free(buf);
 				}
@@ -450,8 +465,10 @@ int main(int argc, char * argv[])
 	{
 		argc -= 2;
 		argv += 2;
-		if(!fel_chip_extra(&ctx, argc, argv))
+		int result = fel_chip_extra(&ctx, argc, argv);
+		if(!result)
 			printf("Not support any extra commands\r\n");
+		ok = result > 0;
 	}
 	else
 		usage();
@@ -459,5 +476,5 @@ int main(int argc, char * argv[])
 		libusb_close(ctx.hdl);
 	libusb_exit(NULL);
 
-	return 0;
+	return ok ? 0 : 1;
 }
