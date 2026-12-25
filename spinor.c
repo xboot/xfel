@@ -19,6 +19,11 @@ struct spinor_info_t {
 
 struct spinor_pdata_t {
 	struct spinor_info_t info;
+	enum {
+		SPINOR_PROBE,
+		SPINOR_READ,
+		SPINOR_WRITE,
+	} op;
 	uint32_t swapbuf;
 	uint32_t swaplen;
 	uint32_t cmdlen;
@@ -296,6 +301,15 @@ static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 
 	if(fel_spi_init(ctx, &pdat->swapbuf, &pdat->swaplen, &pdat->cmdlen) && spinor_info(ctx, pdat))
 	{
+		if(pdat->op == SPINOR_PROBE)
+			return 1;
+	}
+	else
+		return 0;
+
+	/* Reset and unlock only for erase or programming. */
+	if(pdat->op == SPINOR_WRITE)
+	{
 		/* spi select */
 		cbuf[clen++] = SPI_CMD_SELECT;
 		/* chip reset */
@@ -363,35 +377,28 @@ static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		/* spi deselect */
 		cbuf[clen++] = SPI_CMD_DESELECT;
+	}
 
-		if(pdat->info.address_length == 4)
-		{
-			/* spi select */
-			cbuf[clen++] = SPI_CMD_SELECT;
-			/* write enable */
-			cbuf[clen++] = SPI_CMD_FAST;
-			cbuf[clen++] = 1;
-			cbuf[clen++] = pdat->info.opcode_write_enable;
-			/* spi deselect */
-			cbuf[clen++] = SPI_CMD_DESELECT;
+	if(pdat->info.address_length == 4)
+	{
+		/* Enter 4-byte address mode for both reads and writes. */
+		cbuf[clen++] = SPI_CMD_SELECT;
+		cbuf[clen++] = SPI_CMD_FAST;
+		cbuf[clen++] = 1;
+		cbuf[clen++] = pdat->info.opcode_write_enable;
+		cbuf[clen++] = SPI_CMD_DESELECT;
+		cbuf[clen++] = SPI_CMD_SELECT;
+		cbuf[clen++] = SPI_CMD_FAST;
+		cbuf[clen++] = 1;
+		cbuf[clen++] = OPCODE_ENTER_4B;
+		cbuf[clen++] = SPI_CMD_DESELECT;
+		cbuf[clen++] = SPI_CMD_SELECT;
+		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
+		cbuf[clen++] = SPI_CMD_DESELECT;
+	}
 
-			/* spi select */
-			cbuf[clen++] = SPI_CMD_SELECT;
-			/* entern 4byte address */
-			cbuf[clen++] = SPI_CMD_FAST;
-			cbuf[clen++] = 1;
-			cbuf[clen++] = OPCODE_ENTER_4B;
-			/* spi deselect */
-			cbuf[clen++] = SPI_CMD_DESELECT;
-
-			/* spi select */
-			cbuf[clen++] = SPI_CMD_SELECT;
-			/* wait busy */
-			cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
-			/* spi deselect */
-			cbuf[clen++] = SPI_CMD_DESELECT;
-		}
-
+	if(clen)
+	{
 		/* end */
 		cbuf[clen++] = SPI_CMD_END;
 		if(clen <= pdat->cmdlen)
@@ -399,8 +406,9 @@ static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 			fel_chip_spi_run(ctx, cbuf, clen);
 			return 1;
 		}
+		return 0;
 	}
-	return 0;
+	return 1;
 }
 
 static void spinor_helper_read(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr, uint8_t * buf, uint32_t count)
@@ -844,7 +852,7 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 
 int spinor_detect(struct xfel_ctx_t * ctx, char * name, uint64_t * capacity)
 {
-	struct spinor_pdata_t pdat;
+	struct spinor_pdata_t pdat = { .op = SPINOR_PROBE };
 
 	if(spinor_helper_init(ctx, &pdat))
 	{
@@ -859,7 +867,7 @@ int spinor_detect(struct xfel_ctx_t * ctx, char * name, uint64_t * capacity)
 
 int spinor_erase(struct xfel_ctx_t * ctx, uint64_t addr, uint64_t len)
 {
-	struct spinor_pdata_t pdat;
+	struct spinor_pdata_t pdat = { .op = SPINOR_WRITE };
 	struct progress_t p;
 	uint64_t base, n;
 	int64_t cnt;
@@ -898,7 +906,7 @@ int spinor_erase(struct xfel_ctx_t * ctx, uint64_t addr, uint64_t len)
 
 int spinor_read(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t len)
 {
-	struct spinor_pdata_t pdat;
+	struct spinor_pdata_t pdat = { .op = SPINOR_READ };
 	struct progress_t p;
 	uint64_t n;
 
@@ -922,7 +930,7 @@ int spinor_read(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t len
 
 int spinor_write(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t len)
 {
-	struct spinor_pdata_t pdat;
+	struct spinor_pdata_t pdat = { .op = SPINOR_WRITE };
 	struct progress_t p;
 	uint64_t base, n;
 	int64_t cnt;
