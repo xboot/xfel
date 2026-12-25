@@ -396,14 +396,13 @@ static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 		cbuf[clen++] = SPI_CMD_END;
 		if(clen <= pdat->cmdlen)
 		{
-			fel_chip_spi_run(ctx, cbuf, clen);
-			return 1;
+			return fel_chip_spi_run(ctx, cbuf, clen);
 		}
 	}
 	return 0;
 }
 
-static void spinor_helper_read(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr, uint8_t * buf, uint32_t count)
+static int spinor_helper_read(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr, uint8_t * buf, uint32_t count)
 {
 	int32_t granularity, n;
 	uint8_t tx[5];
@@ -422,7 +421,8 @@ static void spinor_helper_read(struct xfel_ctx_t * ctx, struct spinor_pdata_t * 
 			tx[1] = (uint8_t)(addr >> 16);
 			tx[2] = (uint8_t)(addr >> 8);
 			tx[3] = (uint8_t)(addr >> 0);
-			fel_spi_xfer(ctx, pdat->swapbuf, pdat->swaplen, pdat->cmdlen, tx, 4, buf, n);
+			if(!fel_spi_xfer(ctx, pdat->swapbuf, pdat->swaplen, pdat->cmdlen, tx, 4, buf, n))
+				return 0;
 			addr += n;
 			buf += n;
 			count -= n;
@@ -437,18 +437,20 @@ static void spinor_helper_read(struct xfel_ctx_t * ctx, struct spinor_pdata_t * 
 			tx[2] = (uint8_t)(addr >> 16);
 			tx[3] = (uint8_t)(addr >> 8);
 			tx[4] = (uint8_t)(addr >> 0);
-			fel_spi_xfer(ctx, pdat->swapbuf, pdat->swaplen, pdat->cmdlen, tx, 5, buf, n);
+			if(!fel_spi_xfer(ctx, pdat->swapbuf, pdat->swaplen, pdat->cmdlen, tx, 5, buf, n))
+				return 0;
 			addr += n;
 			buf += n;
 			count -= n;
 		}
 		break;
 	default:
-		break;
+		return 0;
 	}
+	return 1;
 }
 
-static inline void spinor_sector_erase_4k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
+static inline int spinor_sector_erase_4k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
 {
 	uint8_t cbuf[256];
 	uint32_t clen = 0;
@@ -473,9 +475,7 @@ static inline void spinor_sector_erase_4k(struct xfel_ctx_t * ctx, struct spinor
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	case 4:
 		cbuf[clen++] = SPI_CMD_SELECT;
 		cbuf[clen++] = SPI_CMD_FAST;
@@ -495,15 +495,13 @@ static inline void spinor_sector_erase_4k(struct xfel_ctx_t * ctx, struct spinor
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	default:
-		break;
+		return 0;
 	}
 }
 
-static inline void spinor_sector_erase_32k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
+static inline int spinor_sector_erase_32k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
 {
 	uint8_t cbuf[256];
 	uint32_t clen = 0;
@@ -528,9 +526,7 @@ static inline void spinor_sector_erase_32k(struct xfel_ctx_t * ctx, struct spino
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	case 4:
 		cbuf[clen++] = SPI_CMD_SELECT;
 		cbuf[clen++] = SPI_CMD_FAST;
@@ -550,15 +546,13 @@ static inline void spinor_sector_erase_32k(struct xfel_ctx_t * ctx, struct spino
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	default:
-		break;
+		return 0;
 	}
 }
 
-static inline void spinor_sector_erase_64k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
+static inline int spinor_sector_erase_64k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
 {
 	uint8_t cbuf[256];
 	uint32_t clen = 0;
@@ -583,9 +577,7 @@ static inline void spinor_sector_erase_64k(struct xfel_ctx_t * ctx, struct spino
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	case 4:
 		cbuf[clen++] = SPI_CMD_SELECT;
 		cbuf[clen++] = SPI_CMD_FAST;
@@ -605,15 +597,13 @@ static inline void spinor_sector_erase_64k(struct xfel_ctx_t * ctx, struct spino
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	default:
-		break;
+		return 0;
 	}
 }
 
-static inline void spinor_sector_erase_256k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
+static inline int spinor_sector_erase_256k(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr)
 {
 	uint8_t cbuf[256];
 	uint32_t clen = 0;
@@ -638,9 +628,7 @@ static inline void spinor_sector_erase_256k(struct xfel_ctx_t * ctx, struct spin
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	case 4:
 		cbuf[clen++] = SPI_CMD_SELECT;
 		cbuf[clen++] = SPI_CMD_FAST;
@@ -660,15 +648,13 @@ static inline void spinor_sector_erase_256k(struct xfel_ctx_t * ctx, struct spin
 		cbuf[clen++] = SPI_CMD_SPINOR_WAIT;
 		cbuf[clen++] = SPI_CMD_DESELECT;
 		cbuf[clen++] = SPI_CMD_END;
-		if(clen <= pdat->cmdlen)
-			fel_chip_spi_run(ctx, cbuf, clen);
-		break;
+		return clen <= pdat->cmdlen && fel_chip_spi_run(ctx, cbuf, clen);
 	default:
-		break;
+		return 0;
 	}
 }
 
-static void spinor_helper_erase(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint64_t addr, uint64_t count)
+static int spinor_helper_erase(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint64_t addr, uint64_t count)
 {
 	uint64_t base;
 	int64_t cnt;
@@ -684,7 +670,7 @@ static void spinor_helper_erase(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 	else if(pdat->info.opcode_erase_256k != 0)
 		esize = 262144;
 	else
-		return;
+		return 0;
 	emask = esize - 1;
 	base = addr & ~emask;
 	cnt = (addr & emask) + count;
@@ -694,31 +680,36 @@ static void spinor_helper_erase(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 		if((pdat->info.opcode_erase_256k != 0) && ((base & 0x3ffff) == 0) && (cnt >= 262144))
 		{
 			len = 262144;
-			spinor_sector_erase_256k(ctx, pdat, base);
+			if(!spinor_sector_erase_256k(ctx, pdat, base))
+				return 0;
 		}
 		else if((pdat->info.opcode_erase_64k != 0) && ((base & 0xffff) == 0) && (cnt >= 65536))
 		{
 			len = 65536;
-			spinor_sector_erase_64k(ctx, pdat, base);
+			if(!spinor_sector_erase_64k(ctx, pdat, base))
+				return 0;
 		}
 		else if((pdat->info.opcode_erase_32k != 0) && ((base & 0x7fff) == 0) && (cnt >= 32768))
 		{
 			len = 32768;
-			spinor_sector_erase_32k(ctx, pdat, base);
+			if(!spinor_sector_erase_32k(ctx, pdat, base))
+				return 0;
 		}
 		else if((pdat->info.opcode_erase_4k != 0) && ((base & 0xfff) == 0) && (cnt >= 4096))
 		{
 			len = 4096;
-			spinor_sector_erase_4k(ctx, pdat, base);
+			if(!spinor_sector_erase_4k(ctx, pdat, base))
+				return 0;
 		}
 		else
-			return;
+			return 0;
 		base += len;
 		cnt -= len;
 	}
+	return 1;
 }
 
-static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr, uint8_t * buf, uint32_t count)
+static int spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint32_t addr, uint8_t * buf, uint32_t count)
 {
 	uint8_t * cbuf;
 	int32_t clen;
@@ -777,7 +768,8 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 				}
 				cbuf[clen++] = SPI_CMD_END;
 				fel_write(ctx, pdat->swapbuf, txbuf, txlen);
-				fel_chip_spi_run(ctx, cbuf, clen);
+				if(!fel_chip_spi_run(ctx, cbuf, clen))
+					goto fail;
 			}
 		}
 		if(cbuf)
@@ -829,7 +821,8 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 				}
 				cbuf[clen++] = SPI_CMD_END;
 				fel_write(ctx, pdat->swapbuf, txbuf, txlen);
-				fel_chip_spi_run(ctx, cbuf, clen);
+				if(!fel_chip_spi_run(ctx, cbuf, clen))
+					goto fail;
 			}
 		}
 		if(cbuf)
@@ -838,8 +831,13 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 			free(txbuf);
 		break;
 	default:
-		break;
+		return 0;
 	}
+	return count == 0;
+fail:
+	free(cbuf);
+	free(txbuf);
+	return 0;
 }
 
 int spinor_detect(struct xfel_ctx_t * ctx, char * name, uint64_t * capacity)
@@ -885,7 +883,8 @@ int spinor_erase(struct xfel_ctx_t * ctx, uint64_t addr, uint64_t len)
 		while(cnt > 0)
 		{
 			n = cnt > 262144 ? 262144 : cnt;
-			spinor_helper_erase(ctx, &pdat, base, n);
+			if(!spinor_helper_erase(ctx, &pdat, base, n))
+				return 0;
 			base += n;
 			cnt -= n;
 			progress_update(&p, n);
@@ -908,7 +907,8 @@ int spinor_read(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t len
 		while(len > 0)
 		{
 			n = len > 65536 ? 65536 : len;
-			spinor_helper_read(ctx, &pdat, addr, buf, n);
+			if(!spinor_helper_read(ctx, &pdat, addr, buf, n))
+				return 0;
 			addr += n;
 			len -= n;
 			buf += n;
@@ -948,7 +948,8 @@ int spinor_write(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t le
 		while(cnt > 0)
 		{
 			n = cnt > 262144 ? 262144 : cnt;
-			spinor_helper_erase(ctx, &pdat, base, n);
+			if(!spinor_helper_erase(ctx, &pdat, base, n))
+				return 0;
 			base += n;
 			cnt -= n;
 			progress_update(&p, n);
@@ -959,7 +960,8 @@ int spinor_write(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t le
 		while(cnt > 0)
 		{
 			n = cnt > 65536 ? 65536 : cnt;
-			spinor_helper_write(ctx, &pdat, base, buf, n);
+			if(!spinor_helper_write(ctx, &pdat, base, buf, n))
+				return 0;
 			base += n;
 			cnt -= n;
 			buf += n;
