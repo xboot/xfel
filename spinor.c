@@ -92,7 +92,7 @@ static inline int spinor_read_sfdp(struct xfel_ctx_t * ctx, uint32_t swapbuf, ui
 		return 0;
 	if((sfdp->h.sign[0] != 'S') || (sfdp->h.sign[1] != 'F') || (sfdp->h.sign[2] != 'D') || (sfdp->h.sign[3] != 'P'))
 		return 0;
-	sfdp->h.nph = sfdp->h.nph > SFDP_MAX_NPH ? sfdp->h.nph + 1 : SFDP_MAX_NPH;
+	sfdp->h.nph = sfdp->h.nph < SFDP_MAX_NPH ? sfdp->h.nph + 1 : SFDP_MAX_NPH;
 	for(i = 0; i < sfdp->h.nph; i++)
 	{
 		addr = i * sizeof(struct sfdp_parameter_header_t) + sizeof(struct sfdp_header_t);
@@ -106,7 +106,7 @@ static inline int spinor_read_sfdp(struct xfel_ctx_t * ctx, uint32_t swapbuf, ui
 	}
 	for(i = 0; i < sfdp->h.nph; i++)
 	{
-		if((sfdp->ph[i].idlsb == 0x00) && (sfdp->ph[i].idmsb == 0xff))
+		if(sfdp->ph[i].idlsb == 0 && sfdp->ph[i].idmsb == 0xff && sfdp->ph[i].major == 1)
 		{
 			addr = (sfdp->ph[i].ptp[0] << 0) | (sfdp->ph[i].ptp[1] << 8) | (sfdp->ph[i].ptp[2] << 16);
 			tx[0] = OPCODE_SFDP;
@@ -114,7 +114,11 @@ static inline int spinor_read_sfdp(struct xfel_ctx_t * ctx, uint32_t swapbuf, ui
 			tx[2] = (addr >>  8) & 0xff;
 			tx[3] = (addr >>  0) & 0xff;
 			tx[4] = 0x0;
-			if(fel_spi_xfer(ctx, swapbuf, swaplen, cmdlen, tx, 5, &sfdp->bt.table[0], sfdp->ph[i].length * 4))
+			uint32_t len = sfdp->ph[i].length * 4;
+			if(len > sizeof(sfdp->bt.table))
+				len = sizeof(sfdp->bt.table);
+			if(len >= (sfdp->ph[i].minor < 5 ? 9 : 11) * 4 &&
+			   fel_spi_xfer(ctx, swapbuf, swaplen, cmdlen, tx, 5, sfdp->bt.table, len))
 			{
 				sfdp->bt.major = sfdp->ph[i].major;
 				sfdp->bt.minor = sfdp->ph[i].minor;
@@ -148,19 +152,21 @@ static inline int spinor_info(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 	{
 		pdat->info.name = "SFDP";
 		pdat->info.id = 0;
-		/* Basic flash parameter table 2th dword */
-		v = (sfdp.bt.table[7] << 24) | (sfdp.bt.table[6] << 16) | (sfdp.bt.table[5] << 8) | (sfdp.bt.table[4] << 0);
-		if(v & (1 << 31))
+		/* Basic flash parameter table DWORD 2: density in bits. */
+		v = get_unaligned_le32(sfdp.bt.table + 4);
+		if(v & (1U << 31))
 		{
 			v &= 0x7fffffff;
-			pdat->info.capacity = 1 << (v - 3);
+			if(v < 3 || v > 34)
+				return 0;
+			pdat->info.capacity = 1U << (v - 3);
 		}
 		else
 		{
 			pdat->info.capacity = (v + 1) >> 3;
 		}
 		/* Basic flash parameter table 1th dword */
-		v = (sfdp.bt.table[3] << 24) | (sfdp.bt.table[2] << 16) | (sfdp.bt.table[1] << 8) | (sfdp.bt.table[0] << 0);
+		v = get_unaligned_le32(sfdp.bt.table);
 		if((pdat->info.capacity <= (16 * 1024 * 1024)) && (((v >> 17) & 0x3) != 0x2))
 			pdat->info.address_length = 3;
 		else
@@ -173,7 +179,7 @@ static inline int spinor_info(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 		pdat->info.opcode_erase_64k = 0x00;
 		pdat->info.opcode_erase_256k = 0x00;
 		/* Basic flash parameter table 8th dword */
-		v = (sfdp.bt.table[31] << 24) | (sfdp.bt.table[30] << 16) | (sfdp.bt.table[29] << 8) | (sfdp.bt.table[28] << 0);
+		v = get_unaligned_le32(sfdp.bt.table + 28);
 		switch((v >> 0) & 0xff)
 		{
 		case 12:
@@ -209,7 +215,7 @@ static inline int spinor_info(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 			break;
 		}
 		/* Basic flash parameter table 9th dword */
-		v = (sfdp.bt.table[35] << 24) | (sfdp.bt.table[34] << 16) | (sfdp.bt.table[33] << 8) | (sfdp.bt.table[32] << 0);
+		v = get_unaligned_le32(sfdp.bt.table + 32);
 		switch((v >> 0) & 0xff)
 		{
 		case 12:
@@ -258,7 +264,7 @@ static inline int spinor_info(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 		if((sfdp.bt.major == 1) && (sfdp.bt.minor < 5))
 		{
 			/* Basic flash parameter table 1th dword */
-			v = (sfdp.bt.table[3] << 24) | (sfdp.bt.table[2] << 16) | (sfdp.bt.table[1] << 8) | (sfdp.bt.table[0] << 0);
+			v = get_unaligned_le32(sfdp.bt.table);
 			if((v >> 2) & 0x1)
 				pdat->info.write_granularity = 64;
 			else
@@ -267,7 +273,7 @@ static inline int spinor_info(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 		else if((sfdp.bt.major == 1) && (sfdp.bt.minor >= 5))
 		{
 			/* Basic flash parameter table 11th dword */
-			v = (sfdp.bt.table[43] << 24) | (sfdp.bt.table[42] << 16) | (sfdp.bt.table[41] << 8) | (sfdp.bt.table[40] << 0);
+			v = get_unaligned_le32(sfdp.bt.table + 40);
 			pdat->info.write_granularity = 1 << ((v >> 4) & 0xf);
 		}
 		pdat->info.opcode_write = OPCODE_PROG;

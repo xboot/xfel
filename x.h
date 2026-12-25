@@ -112,7 +112,7 @@ static inline uint16_t __get_unaligned_be16(const uint8_t * p)
 
 static inline uint32_t __get_unaligned_le32(const uint8_t * p)
 {
-	return (p[0] << 0) | (p[1] << 8) | (p[2] << 16) | (p[3] << 24);
+	return (p[0] << 0) | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
 static inline uint32_t __get_unaligned_be32(const uint8_t * p)
