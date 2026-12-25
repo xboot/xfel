@@ -300,11 +300,20 @@ static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 		cbuf[clen++] = SPI_CMD_SELECT;
 		/* chip reset */
 		cbuf[clen++] = SPI_CMD_FAST;
-		cbuf[clen++] = 2;
+		cbuf[clen++] = 1;
 		cbuf[clen++] = 0x66;
+		cbuf[clen++] = SPI_CMD_DESELECT;
+		cbuf[clen++] = SPI_CMD_SELECT;
+		cbuf[clen++] = SPI_CMD_FAST;
+		cbuf[clen++] = 1;
 		cbuf[clen++] = 0x99;
 		/* spi deselect */
 		cbuf[clen++] = SPI_CMD_DESELECT;
+		cbuf[clen++] = SPI_CMD_END;
+		if(clen > pdat->cmdlen || !fel_chip_spi_run(ctx, cbuf, clen))
+			return 0;
+		usleep(1000);
+		clen = 0;
 
 		/* spi select */
 		cbuf[clen++] = SPI_CMD_SELECT;
