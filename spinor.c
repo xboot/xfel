@@ -289,12 +289,13 @@ static inline int spinor_info(struct xfel_ctx_t * ctx, struct spinor_pdata_t * p
 	return 0;
 }
 
-static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat)
+static int spinor_helper_init(struct xfel_ctx_t * ctx, struct spinor_pdata_t * pdat, uint64_t addr, uint64_t len)
 {
 	uint8_t cbuf[256];
 	uint32_t clen = 0;
 
-	if(fel_spi_init(ctx, &pdat->swapbuf, &pdat->swaplen, &pdat->cmdlen) && spinor_info(ctx, pdat))
+	if(fel_spi_init(ctx, &pdat->swapbuf, &pdat->swaplen, &pdat->cmdlen) && spinor_info(ctx, pdat) &&
+	   addr < pdat->info.capacity && len <= pdat->info.capacity - addr)
 	{
 		/* spi select */
 		cbuf[clen++] = SPI_CMD_SELECT;
@@ -846,7 +847,7 @@ int spinor_detect(struct xfel_ctx_t * ctx, char * name, uint64_t * capacity)
 {
 	struct spinor_pdata_t pdat;
 
-	if(spinor_helper_init(ctx, &pdat))
+	if(spinor_helper_init(ctx, &pdat, 0, 0))
 	{
 		if(name)
 			strcpy(name, pdat.info.name);
@@ -865,7 +866,7 @@ int spinor_erase(struct xfel_ctx_t * ctx, uint64_t addr, uint64_t len)
 	int64_t cnt;
 	uint32_t esize, emask;
 
-	if(spinor_helper_init(ctx, &pdat))
+	if(len && spinor_helper_init(ctx, &pdat, addr, len))
 	{
 		if(pdat.info.opcode_erase_4k != 0)
 			esize = 4096;
@@ -902,7 +903,7 @@ int spinor_read(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t len
 	struct progress_t p;
 	uint64_t n;
 
-	if(spinor_helper_init(ctx, &pdat))
+	if(len && spinor_helper_init(ctx, &pdat, addr, len))
 	{
 		progress_start(&p, len);
 		while(len > 0)
@@ -928,7 +929,7 @@ int spinor_write(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t le
 	int64_t cnt;
 	uint32_t esize, emask;
 
-	if(spinor_helper_init(ctx, &pdat))
+	if(len && spinor_helper_init(ctx, &pdat, addr, len))
 	{
 		if(pdat.info.opcode_erase_4k != 0)
 			esize = 4096;
