@@ -726,11 +726,9 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 	int32_t txlen;
 	int32_t granularity, n;
 
-	if(pdat->info.write_granularity == 1)
-		granularity = (count < 0x40000000) ? count : 0x40000000;
-	else
-		granularity = pdat->info.write_granularity;
-	granularity = granularity > (pdat->swaplen - 5) ? (pdat->swaplen - 5) : granularity;
+	granularity = pdat->info.write_granularity;
+	if(granularity > pdat->swaplen - 5)
+		granularity = pdat->swaplen - 5;
 
 	switch(pdat->info.address_length)
 	{
@@ -743,9 +741,13 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 			{
 				clen = 0;
 				txlen = 0;
-				while((clen < (pdat->cmdlen - 19 - 1)) && (txlen < ((int32_t)pdat->swaplen - granularity - 4)))
+				while(count && (clen + 20 <= pdat->cmdlen) && (txlen + granularity + 4 <= pdat->swaplen))
 				{
-					n = count > granularity ? granularity : count;
+					n = pdat->info.write_granularity - (addr % pdat->info.write_granularity);
+					if(n > granularity)
+						n = granularity;
+					if(n > count)
+						n = count;
 					cbuf[clen++] = SPI_CMD_SELECT;
 					cbuf[clen++] = SPI_CMD_FAST;
 					cbuf[clen++] = 1;
@@ -794,9 +796,13 @@ static void spinor_helper_write(struct xfel_ctx_t * ctx, struct spinor_pdata_t *
 			{
 				clen = 0;
 				txlen = 0;
-				while((clen < (pdat->cmdlen - 19 - 1)) && (txlen < ((int32_t)pdat->swaplen - granularity - 5)))
+				while(count && (clen + 20 <= pdat->cmdlen) && (txlen + granularity + 5 <= pdat->swaplen))
 				{
-					n = count > granularity ? granularity : count;
+					n = pdat->info.write_granularity - (addr % pdat->info.write_granularity);
+					if(n > granularity)
+						n = granularity;
+					if(n > count)
+						n = count;
 					cbuf[clen++] = SPI_CMD_SELECT;
 					cbuf[clen++] = SPI_CMD_FAST;
 					cbuf[clen++] = 1;
@@ -939,6 +945,9 @@ int spinor_write(struct xfel_ctx_t * ctx, uint64_t addr, void * buf, uint64_t le
 		else if(pdat.info.opcode_erase_256k != 0)
 			esize = 262144;
 		else
+			return 0;
+		/* Reserve space for one program command, its address and at least one byte. */
+		if(!pdat.info.write_granularity || pdat.swaplen < 6 || pdat.cmdlen < 20)
 			return 0;
 		emask = esize - 1;
 		base = addr & ~emask;
